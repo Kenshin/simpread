@@ -38,12 +38,30 @@ function strikethrough (turndownService) {
 
 var indexOf = Array.prototype.indexOf;
 var every = Array.prototype.every;
+var filter = Array.prototype.filter;
 var rules = {};
+
+function getRowCells (tr) {
+  return filter.call(tr.childNodes, function (n) {
+    return n.nodeName === 'TH' || n.nodeName === 'TD'
+  })
+}
+
+function sanitizeCellContent (content) {
+  return content
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .trim()
+    .replace(/\s*\n+\s*/g, '<br>')
+    .replace(/(\\*)\|/g, function (match, slashes) {
+      return slashes.length % 2 === 1 ? match : slashes + '\\|'
+    })
+}
 
 rules.tableCell = {
   filter: ['th', 'td'],
   replacement: function (content, node) {
-    return cell(content, node)
+    return cell(sanitizeCellContent(content), node)
   }
 };
 
@@ -54,15 +72,16 @@ rules.tableRow = {
     var alignMap = { left: ':--', right: '--:', center: ':-:' };
 
     if (isHeadingRow(node)) {
-      for (var i = 0; i < node.childNodes.length; i++) {
+      var cells = getRowCells(node);
+      for (var i = 0; i < cells.length; i++) {
         var border = '---';
         var align = (
-          node.childNodes[i].getAttribute('align') || ''
+          cells[i].getAttribute('align') || ''
         ).toLowerCase();
 
         if (align) border = alignMap[align] || border;
 
-        borderCells += cell(border, node.childNodes[i]);
+        borderCells += cell(border, cells[i]);
       }
     }
     return '\n' + content + (borderCells ? '\n' + borderCells : '')
@@ -78,8 +97,8 @@ rules.table = {
 
   replacement: function (content) {
     // Ensure there are no blank lines
-    content = content.replace('\n\n', '\n');
-    return '\n\n' + content + '\n\n'
+    content = content.replace(/\n\n+/g, '\n');
+    return '\n\n' + content.trim() + '\n\n'
   }
 };
 
@@ -96,19 +115,22 @@ rules.tableSection = {
 //   following a blank THEAD)
 // - and every cell is a TH
 function isHeadingRow (tr) {
+  if (!tr) return false
   var parentNode = tr.parentNode;
+  var cells = getRowCells(tr);
   return (
     parentNode.nodeName === 'THEAD' ||
     (
-      parentNode.firstChild === tr &&
+      parentNode.firstElementChild === tr &&
       (parentNode.nodeName === 'TABLE' || isFirstTbody(parentNode)) &&
-      every.call(tr.childNodes, function (n) { return n.nodeName === 'TH' })
+      cells.length > 0 &&
+      every.call(cells, function (n) { return n.nodeName === 'TH' })
     )
   )
 }
 
 function isFirstTbody (element) {
-  var previousSibling = element.previousSibling;
+  var previousSibling = element.previousElementSibling;
   return (
     element.nodeName === 'TBODY' && (
       !previousSibling ||
@@ -121,7 +143,8 @@ function isFirstTbody (element) {
 }
 
 function cell (content, node) {
-  var index = indexOf.call(node.parentNode.childNodes, node);
+  var cells = getRowCells(node.parentNode);
+  var index = indexOf.call(cells, node);
   var prefix = ' ';
   if (index === 0) prefix = '| ';
   return prefix + content + ' |'
