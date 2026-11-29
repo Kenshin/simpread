@@ -43,26 +43,41 @@ function pdf() {
  * @param {string} data
  * @param {string} name
  * @param {function} 0: base64; 1: error
+ * @param {boolean} isReturn
+ * @param {object|string} options
  */
-function markdown( data, name, callback ) {
+function markdown( data, name, callback, isReturn = false, options = "" ) {
+    if ( typeof options === "string" ) {
+        try {
+            options = JSON.parse( options || "{}" );
+        } catch ( error ) {
+            options = {};
+        }
+    } else if ( !options || typeof options !== "object" ) {
+        options = {};
+    }
     try {
-        const turndownService = new Turndown(),
-              gfm             = mdgfm.gfm,
-              tables          = mdgfm.tables,
-              strikethrough   = mdgfm.strikethrough,
-              codeBlock       = mdgfm.highlightedCodeBlock;
-        turndownService.use([ gfm, tables, strikethrough, codeBlock ]);
+        const turndownService = new Turndown( options );
+        turndownService.use( mdgfm.gfm );
         turndownService.addRule( 'pre', {
             filter: [ 'pre' ],
-            replacement: content => {
+            replacement: ( content, node ) => {
+                let cur = node && node.parentNode;
+                while ( cur ) {
+                    if ( cur.nodeName === 'TD' || cur.nodeName === 'TH' ) {
+                        return content.trim().split( /\r?\n/ ).map( line => line ? '`' + line + '`' : '' ).join( '\n' );
+                    }
+                    cur = cur.parentNode;
+                }
                 return '\n\n```\n' + content + '\n```\n\n'
             }
         });
         const md     = turndownService.turndown( data ),
               base64 = "data:text/plain;charset=utf-8," + encodeURIComponent( md );
+        if ( isReturn ) return md;
         name ? download( base64, name ) : callback( md );
     } catch( error ) {
-        callback( undefined, error );
+        callback && callback( undefined, error );
     }
 }
 
@@ -2077,14 +2092,15 @@ return type;
  * @param  {string} content
  * @param  {string} download file name
  * @param  {object} new Notify()
+ * @param  {object|string} options
  * @return {promise} promise
  */
-function mdWrapper( content, name, notify ) {
+function mdWrapper( content, name, notify, options ) {
     const dtd  = $.Deferred();
     markdown( content, name, ( result, error ) => {
         error  && notify.Render( 2, "转换 Markdown 格式失败，这是一个实验性功能，不一定能导出成功。" );
         !error && dtd.resolve( result );
-    });
+    }, false, options );
     return dtd;
 }
 
